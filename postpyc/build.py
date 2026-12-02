@@ -116,8 +116,8 @@ def _run(cmd: list[str]) -> None:
 def _numpy_flags(numpy_ufunc: bool) -> list[str]:
     if not numpy_ufunc:
         return []
-    import numpy as np  # type: ignore[import]
-    return [f"-I{np.get_include()}", "-DNUMPY_UFUNC"]
+    # NumPy's headers #include <Python.h>, so CPython's include dir is needed too.
+    return [*_python_include_flags(), "-DNUMPY_UFUNC"]
 
 
 def _link_modules(

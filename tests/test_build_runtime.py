@@ -9,7 +9,7 @@ import shutil
 
 import pytest
 
-from postpyc.build import build_source
+from postpyc.build import build_file, build_source
 
 cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
 needs_cc = pytest.mark.skipif(cc is None, reason="No C compiler available")
@@ -283,3 +283,41 @@ def test_gufunc_loop_honors_non_contiguous_core_steps():
         steps_list=[0, 0, 0, 16, 8],
     )
     assert out[0] == 1 + 3 + 5 + 7 == 16.0
+
+
+# ---------------------------------------------------------------------------
+# numpy_ufunc=True on the plain shared-library path (no ext_module)
+# ---------------------------------------------------------------------------
+
+@needs_cc
+def test_numpy_ufunc_shared_library_compiles_and_runs():
+    # NumPy's headers #include <Python.h>; the build must add CPython's
+    # include dir too, not only NumPy's.
+    pytest.importorskip("numpy")
+    lib = ctypes.CDLL(str(build_source(_DOT_SOURCE, filename="rt.py", numpy_ufunc=True)))
+
+    a = (ctypes.c_double * 4)(1, 2, 3, 4)
+    b = (ctypes.c_double * 4)(10, 20, 30, 40)
+    out = (ctypes.c_double * 1)(0)
+    _call_dot_loop(lib, a, b, out, outer_n=1, core_n=4, steps_list=[0, 0, 0, 8, 8])
+    assert out[0] == 300.0
+
+
+@needs_cc
+def test_build_file_numpy_ufunc_without_ext_module(tmp_path):
+    pytest.importorskip("numpy")
+    src = tmp_path / "k.py"
+    src.write_text(
+        "from postyp import f64\n"
+        "from postpyc import vectorize\n"
+        "\n"
+        "@vectorize\n"
+        "def twice(x: f64) -> f64:\n"
+        "    return 2.0 * x\n",
+        encoding="utf-8",
+    )
+    lib = ctypes.CDLL(str(build_file(src, numpy_ufunc=True)))
+    twice = lib.twice
+    twice.argtypes = [ctypes.c_double]
+    twice.restype = ctypes.c_double
+    assert twice(1.5) == 3.0
